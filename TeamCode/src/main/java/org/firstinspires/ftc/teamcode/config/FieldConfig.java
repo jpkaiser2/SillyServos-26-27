@@ -29,47 +29,34 @@ public final class FieldConfig {
 
     private FieldConfig() { }
 
-    public enum Alliance {
-        // TODO: Measure the robot's ShootingPosition (x inches, y inches) for each alliance.
-        // Red's starting UP cell is toward the audience (-Y); blue's is away (+Y).
-        // Targets stay fixed: this configuration does not track subsequent hive tips.
-        RED(new ShootingPosition(UNMEASURED, UNMEASURED),
-                new Target(FIELD_CENTER_INCHES - HIVE_X_OFFSET_INCHES,
-                        FIELD_CENTER_INCHES - HIVE_UP_Y_OFFSET_INCHES,
-                        HIVE_UP_AIM_HEIGHT_INCHES)),
-        BLUE(new ShootingPosition(UNMEASURED, UNMEASURED),
-                new Target(FIELD_CENTER_INCHES + HIVE_X_OFFSET_INCHES,
-                        FIELD_CENTER_INCHES + HIVE_UP_Y_OFFSET_INCHES,
-                        HIVE_UP_AIM_HEIGHT_INCHES));
-
-        public final ShootingPosition shootingPosition;
-        public final Target pollenHive;
-        // public final Target nectarHive;
-
-        Alliance(ShootingPosition shootingPosition, Target upwardCell) {
-            this.shootingPosition = shootingPosition;
-            this.pollenHive = upwardCell;
-            // this.nectarHive = upwardCell;
-        }
+    public static boolean isFinite(Pose pose) {
+        return pose != null && Double.isFinite(pose.x()) && Double.isFinite(pose.y())
+                && Double.isFinite(pose.heading());
     }
 
-    // Robot's odometry reference location, not the hive location. Heading is computed per shooter.
-    public static final class ShootingPosition {
-        public final double xInches;
-        public final double yInches;
+    /** Signed shortest turn in radians, in the interval [-pi, pi). */
+    public static double wrapToPi(double angle) {
+        double wrapped = (angle + Math.PI) % (2 * Math.PI);
+        if (wrapped < 0) wrapped += 2 * Math.PI;
+        return wrapped - Math.PI;
+    }
 
-        public ShootingPosition(double xInches, double yInches) {
-            this.xInches = xInches;
-            this.yInches = yInches;
-        }
+    // Targets stay fixed even if a hive tips during play.
+    public enum Alliance {
+        RED(new Target(FIELD_CENTER_INCHES - HIVE_X_OFFSET_INCHES,
+                FIELD_CENTER_INCHES - HIVE_UP_Y_OFFSET_INCHES, HIVE_UP_AIM_HEIGHT_INCHES)),
+        BLUE(new Target(FIELD_CENTER_INCHES + HIVE_X_OFFSET_INCHES,
+                FIELD_CENTER_INCHES + HIVE_UP_Y_OFFSET_INCHES, HIVE_UP_AIM_HEIGHT_INCHES));
 
-        public boolean isMeasured() {
-            return Double.isFinite(xInches) && Double.isFinite(yInches);
+        public final Target pollenHive;
+
+        Alliance(Target pollenHive) {
+            this.pollenHive = pollenHive;
         }
     }
 
     public enum StartPosition {
-        // TODO: Measure the odometry reference point, not the robot's edge.
+        // Measure at the odometry reference point before using distance mode.
         // Arguments: label, alliance, x inches, y inches, heading degrees.
         // Left/right are named from that alliance's view into the field.
         RED_RIGHT("Red Right", Alliance.RED, UNMEASURED, UNMEASURED, UNMEASURED),

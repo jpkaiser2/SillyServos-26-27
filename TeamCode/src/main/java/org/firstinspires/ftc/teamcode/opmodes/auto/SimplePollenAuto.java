@@ -9,10 +9,9 @@ import com.qualcomm.robotcore.eventloop.opmode.Autonomous;
 import com.qualcomm.robotcore.eventloop.opmode.LinearOpMode;
 import com.qualcomm.robotcore.util.ElapsedTime;
 
-import org.firstinspires.ftc.teamcode.config.ShooterConfig;
+import org.firstinspires.ftc.teamcode.config.FieldConfig;
 import org.firstinspires.ftc.teamcode.pedroPathing.Constants;
 import org.firstinspires.ftc.teamcode.subsystems.IntakeTransfer;
-import org.firstinspires.ftc.teamcode.subsystems.ShooterMath;
 import org.firstinspires.ftc.teamcode.subsystems.Turret;
 
 import static com.pedropathing.api.Paths.line;
@@ -22,35 +21,14 @@ import static com.pedropathing.ivy.commands.Commands.waitUntil;
 import static com.pedropathing.ivy.groups.Groups.sequential;
 import static com.pedropathing.ivy.pedro.PedroCommands.follow;
 import static com.pedropathing.ivy.pedro.PedroCommands.hold;
+import static org.firstinspires.ftc.teamcode.config.AutonomousConfig.*;
+import static org.firstinspires.ftc.teamcode.config.ShooterConfig.FIXED_SPIN_UP_SECONDS;
+import static org.firstinspires.ftc.teamcode.config.ShooterConfig.GATE_TRAVEL_SECONDS;
+import static org.firstinspires.ftc.teamcode.config.ShooterConfig.MAX_WHEEL_RPM;
 
 // Ivy sequence: hold start -> spin up -> open gate -> feed -> stop shooter -> drive.
 @Autonomous(name = "Simple Pollen Auto", group = "Silly Servos")
 public final class SimplePollenAuto extends LinearOpMode {
-    // START/SHOOTING POSITION: the robot's odometry reference point when you press Play.
-    // Aim the robot at the hive here; it holds this pose throughout the shot.
-    private static final double START_X_INCHES = 56.7;
-    private static final double START_Y_INCHES = 9.0;
-
-    // Destination AFTER shooting, using the robot's odometry reference point.
-    // Absolute Pedro field inches: +X is right and +Y is up in the field diagram.
-    // Pedro drives straight from START_X/Y to END_X/Y after the shooter stops.
-    private static final double END_X_INCHES = 58.05;
-    private static final double END_Y_INCHES = 25.69;
-
-    // Hold START heading while shooting, then interpolate to END heading while driving.
-    // Pedro: 0 degrees faces +X; 90 faces +Y.
-    // After editing these settings, rebuild and deploy the app to update the robot.
-    private static final double START_HEADING_DEGREES = 0.0;
-    private static final double END_HEADING_DEGREES = 0.0;
-
-    private static final double SPIN_UP_SECONDS = 1.5;
-    private static final double GATE_OPEN_SECONDS = 1.0;
-    private static final double FEED_SECONDS = 5.0;
-    private static final double PATH_SPEED_INCHES_PER_SECOND = 24.0;
-    private static final double DRIVE_TIMEOUT_SECONDS = 12.0;
-    private static final double POSITION_TOLERANCE_INCHES = 1.0;
-    private static final double HEADING_TOLERANCE_RADIANS = Math.toRadians(3);
-
     private Follower follower;
     private Turret pollen;
     private IntakeTransfer intakeTransfer;
@@ -64,41 +42,35 @@ public final class SimplePollenAuto extends LinearOpMode {
     @Override
     public void runOpMode() {
         Scheduler.reset();
-        ShooterConfig settings = ShooterConfig.POLLEN.copy();
-        double wheelRpm = settings.maxWheelRpm; // Same full configured speed as Fixed Speed TeleOp.
         try {
-            pollen = new Turret(hardwareMap, settings);
+            pollen = new Turret(hardwareMap);
             intakeTransfer = new IntakeTransfer(hardwareMap);
-            String problem = configurationProblem(settings);
-            if (problem != null) {
-                telemetry.addData("Cannot run Simple Pollen Auto", problem);
+            if (!FieldConfig.isFinite(START) || !FieldConfig.isFinite(END) || Constants.foresightConfig == null) {
+                telemetry.addLine("Check START and END in AutonomousConfig and the Foresight settings in Constants.");
                 telemetry.update();
                 waitForStart();
                 return;
             }
 
-            Pose start = new Pose(START_X_INCHES, START_Y_INCHES, Math.toRadians(START_HEADING_DEGREES));
-            Pose destination = new Pose(END_X_INCHES, END_Y_INCHES, Math.toRadians(END_HEADING_DEGREES));
-            targetPose = start;
-            follower = Constants.create(hardwareMap);
-            follower.setPose(start);
-            telemetry.addData("Start/shooting XY / heading", "%.1f, %.1f / %.1f deg",
-                    START_X_INCHES, START_Y_INCHES, START_HEADING_DEGREES);
-            telemetry.addData("Destination XY / heading", "%.1f, %.1f / %.1f deg",
-                    END_X_INCHES, END_Y_INCHES, END_HEADING_DEGREES);
-            telemetry.addData("Pollen RPM", "%.0f", wheelRpm);
-            telemetry.addData("Sequence",
-                    "Hold start -> spin up %.1f s -> open gate and wait %.1f s -> feed %.1f s -> stop shooter -> drive.",
-                    SPIN_UP_SECONDS, GATE_OPEN_SECONDS, FEED_SECONDS);
+            follower = Constants.createAutonomous(hardwareMap);
+            follower.setPose(START);
+            telemetry.addData("Start/shooting XY / heading", "%.2f, %.2f / %.1f deg",
+                    START.x(), START.y(), Math.toDegrees(START.heading()));
+            telemetry.addData("Destination XY / heading", "%.2f, %.2f / %.1f deg",
+                    END.x(), END.y(), Math.toDegrees(END.heading()));
+            telemetry.addData("Pollen RPM", "%.0f", MAX_WHEEL_RPM);
+            telemetry.addData("Sequence", "Spin %.1f s, open gate %.1f s, feed %.1f s, stop shooter, drive",
+                    FIXED_SPIN_UP_SECONDS, GATE_TRAVEL_SECONDS, FEED_SECONDS);
             telemetry.addLine("Place robot at configured start; check the straight route is clear.");
             telemetry.update();
             waitForStart();
             if (isStopRequested()) return;
 
-            // Establish the field pose at Play, even if the robot was repositioned during INIT.
-            follower.setPose(start);
+            // The configured start must match the physical robot at Play.
+            follower.setPose(START);
             follower.update();
-            routine = buildRoutine(start, destination, wheelRpm);
+            targetPose = START;
+            routine = buildRoutine();
             shootingActive = false;
             motionTimer.reset();
             setPhase("Holding starting position");
@@ -121,81 +93,87 @@ public final class SimplePollenAuto extends LinearOpMode {
             // Cancel command callbacks before shutting down hardware, including on exceptions/Stop.
             try {
                 if (routine != null) Scheduler.cancel(routine);
-            } finally {
                 Scheduler.reset();
+            } finally {
                 stopOutputs();
             }
         }
     }
 
-    private Command buildRoutine(Pose start, Pose destination, double wheelRpm) {
-        // Skip path construction when already at the destination; hold still settles the robot.
-        Command driveAfterShooting = Command.NOOP;
-        if (Math.hypot(destination.x() - start.x(), destination.y() - start.y()) >= 1e-6) {
-            // Interpolate between the configured starting and final headings.
-            driveAfterShooting = follow(follower, line(start, destination).linear(start, destination)
-                    .with(Constants.foresightConfig.maxVelocityConstraint.at(PATH_SPEED_INCHES_PER_SECOND)))
-                    .until(this::atTargetPose);
-        }
+    private Command buildRoutine() {
         return sequential(
-                hold(follower, start),
+                hold(follower, START),
                 waitUntil(this::atTargetPose),
+                instant(this::startShooting),
+                waitMs(FIXED_SPIN_UP_SECONDS * 1000),
                 instant(() -> {
-                    shootingActive = true;
-                    setPhase("Spinning up; gate closed");
-                    intakeTransfer.stop();
-                    pollen.setGateOpen(false);
-                    if (!pollen.tune(wheelRpm)) {
-                        throw new IllegalStateException("Invalid flywheel velocity settings.");
-                    }
-                }),
-                waitMs(SPIN_UP_SECONDS * 1000),
-                instant(() -> {
-                    setPhase("Opening gate; intake stopped");
+                    setPhase("Opening gate");
                     pollen.setGateOpen(true);
                 }),
-                waitMs(GATE_OPEN_SECONDS * 1000),
+                waitUntil(pollen::canFeed),
                 instant(() -> {
                     setPhase("Launching pollen");
-                    intakeTransfer.setPower(1);
+                    intakeTransfer.forward();
                 }),
                 waitMs(FEED_SECONDS * 1000),
-                instant(() -> {
-                    intakeTransfer.stop();
-                    pollen.stop();
-                    shootingActive = false;
-                    targetPose = destination;
-                    motionTimer.reset();
-                    setPhase("Driving after shooting");
-                }),
-                driveAfterShooting,
-                hold(follower, destination),
+                instant(this::finishShooting),
+                driveToEnd(),
+                hold(follower, END),
                 waitUntil(this::atTargetPose),
                 instant(() -> {
                     stopOutputs();
-                    setPhase("Finished shooting and driving; all outputs stopped");
+                    setPhase("Finished shooting and driving");
                 })
         );
+    }
+
+    private void startShooting() {
+        shootingActive = true;
+        setPhase("Spinning up");
+        intakeTransfer.stop();
+        pollen.setGateOpen(false);
+        pollen.spin(MAX_WHEEL_RPM);
+    }
+
+    private void finishShooting() {
+        intakeTransfer.stop();
+        pollen.stop();
+        shootingActive = false;
+        targetPose = END;
+        motionTimer.reset();
+        setPhase("Driving after shooting");
+    }
+
+    private Command driveToEnd() {
+        // With identical XY, hold(END) alone handles any heading change.
+        if (Math.hypot(END.x() - START.x(), END.y() - START.y()) < 1e-6) return Command.NOOP;
+        return follow(follower, line(START, END).linear(START, END)
+                .with(Constants.foresightConfig.maxVelocityConstraint.at(PATH_SPEED_INCHES_PER_SECOND)))
+                .until(this::atTargetPose);
+    }
+
+    private boolean validOdometry(Pose pose, Velocity velocity) {
+        return FieldConfig.isFinite(pose) && velocity != null
+                && Double.isFinite(velocity.linSpeed()) && Double.isFinite(velocity.omega);
     }
 
     private boolean atTargetPose() {
         Pose pose = follower.pose();
         Velocity velocity = follower.velocity();
-        return finitePose(pose) && Double.isFinite(velocity.linSpeed())
-                && Double.isFinite(velocity.omega)
+        return validOdometry(pose, velocity)
                 && positionError(pose) <= POSITION_TOLERANCE_INCHES
                 && headingError(pose) <= HEADING_TOLERANCE_RADIANS
-                && velocity.linSpeed() <= 1.0 && Math.abs(velocity.omega) <= Math.toRadians(5);
+                && velocity.linSpeed() <= SETTLED_SPEED_INCHES_PER_SECOND
+                && Math.abs(velocity.omega) <= SETTLED_TURN_RADIANS_PER_SECOND;
     }
 
     private String runningProblem() {
         Pose pose = follower.pose();
         Velocity velocity = follower.velocity();
-        if (!finitePose(pose) || !Double.isFinite(velocity.linSpeed())
-                || !Double.isFinite(velocity.omega)) return "invalid odometry";
+        if (!validOdometry(pose, velocity)) return "invalid odometry";
         // Time initial settling and the post-shot drive separately from the shooting delays.
         if (!shootingActive && motionTimer.seconds() >= DRIVE_TIMEOUT_SECONDS) {
-            return "could not reach target pose within 12 seconds";
+            return "target pose timeout after " + DRIVE_TIMEOUT_SECONDS + " s";
         }
         if (shootingActive && (positionError(pose) > 2 * POSITION_TOLERANCE_INCHES
                 || headingError(pose) > 2 * HEADING_TOLERANCE_RADIANS)) {
@@ -209,29 +187,12 @@ public final class SimplePollenAuto extends LinearOpMode {
         phaseTimer.reset();
     }
 
-    private String configurationProblem(ShooterConfig settings) {
-        for (double value : new double[]{START_X_INCHES, START_Y_INCHES, END_X_INCHES,
-                END_Y_INCHES, START_HEADING_DEGREES, END_HEADING_DEGREES}) {
-            if (!Double.isFinite(value)) return "Fill in start XY/heading and destination XY/heading at the top of SimplePollenAuto.java.";
-        }
-        if (Constants.foresightConfig == null) return "Configure Pedro Foresight before following a path.";
-        for (double value : new double[]{settings.maxWheelRpm, settings.wheelToMotorRatio,
-                settings.ticksPerMotorRevolution}) {
-            if (!Double.isFinite(value) || value <= 0) return "Check pollen maximum RPM, gearing, and encoder resolution.";
-        }
-        return null;
-    }
-
     private double positionError(Pose pose) {
         return Math.hypot(pose.x() - targetPose.x(), pose.y() - targetPose.y());
     }
 
     private double headingError(Pose pose) {
-        return Math.abs(ShooterMath.wrapToPi(pose.heading() - targetPose.heading()));
-    }
-
-    private static boolean finitePose(Pose pose) {
-        return Double.isFinite(pose.x()) && Double.isFinite(pose.y()) && Double.isFinite(pose.heading());
+        return Math.abs(FieldConfig.wrapToPi(pose.heading() - targetPose.heading()));
     }
 
     private void report() {

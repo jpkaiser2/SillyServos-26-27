@@ -1,26 +1,38 @@
-# BIOBUZZ hive coordinates
+# Field coordinates and starting poses
 
-**Current setup:** only the pollen target is active; nectar code is commented out. These hive coordinates are unchanged.
+## Configure a distance-mode start
 
-`FieldConfig` supplies both Shooter TeleOp and Shooting Auto with these nominal aim
-points, in inches. Pollen and nectar use the same upward-facing cell for each alliance.
+1. Pick the pose where the robot will be **when TeleOp Play is pressed**. Measure the odometry reference point from the left wall for X and from the audience wall for Y. Use inches. Left/right start labels are from each alliance's view into the field.
+2. Measure the chassis heading counterclockwise from +X. Facing right is 0°, up is 90°, left is 180° and down is 270°.
+3. In [FieldConfig.java](../TeamCode/src/main/java/org/firstinspires/ftc/teamcode/config/FieldConfig.java), replace the three `UNMEASURED` entries on that `StartPosition` row with X, Y and heading in degrees. For example, a hypothetical robot at X = 12 inches, Y = 36 inches, facing +Y would use the following row.
 
-| Alliance | X | Y | Height above tiles |
+```java
+RED_RIGHT("Red Right", Alliance.RED, 12.0, 36.0, 90.0),
+```
+
+4. Rebuild and deploy. During INIT, use G1 D-pad left/right to select the matching row. Check the displayed X, Y, heading and hive before Play. Starts you do not use can stay unmeasured.
+
+The chosen start selects the alliance. Both red starts aim at the same red hive and both blue starts aim at the same blue hive. The target stays fixed in field coordinates. The TeleOp sets the pose at Play and does not inherit the end of autonomous.
+
+**Simple Pollen Auto** has separate `START` and `END` poses in [AutonomousConfig.java](../TeamCode/src/main/java/org/firstinspires/ftc/teamcode/config/AutonomousConfig.java). Both use the same field axes. Pedro's `Pose` constructor expects radians, so enter headings with `Math.toRadians(degrees)`. Fixed Speed uses a local origin and needs no field measurements.
+
+## Nominal hive targets
+
+| Alliance | X (in) | Y (in) | Height above tiles (in) |
 | --- | ---: | ---: | ---: |
 | Red | 58.00 | 54.9826 | 59.55 |
 | Blue | 83.50 | 86.5174 | 59.55 |
 
 The aim point is halfway between the top and bottom of the opening, on its width
-centerline. It is a chosen scoring aim point, not the pivot or the cell's volume center.
-These targets assume the initial orientation in Figure 10-2 (p. 81) of the supplied
-`BIOBUZZ_Competition_Manual_TU07.pdf`: red's upward-facing cell is toward the audience
-(-Y), and blue's is away from the audience (+Y). The targets stay fixed after a tip;
-following subsequent tips would require tracking which cell is up.
+centerline. These targets assume the initial orientation in Figure 10-2 (p. 81)
+of `BIOBUZZ_Competition_Manual_TU07.pdf`. Red's upward-facing cell is toward
+the audience (-Y), and blue's is away from the audience (+Y). The software
+continues aiming at these same points after a hive tips.
 
 ## Field frame
 
-Use the [Pedro BIOBUZZ diagram](https://pedropathing.com/docs/fieldcoordinates-light.png):
-bottom-left origin, +X right, +Y away from the audience, red alliance left, blue right.
+The [Pedro BIOBUZZ diagram](https://pedropathing.com/docs/fieldcoordinates-light.png)
+places the origin at bottom left, +X right and +Y away from the audience. Red is on the left and blue on the right.
 The diagram labels the field as 141.5 inches square, with center `(70.75, 70.75)`.
 `FIELD_SIZE_INCHES` and `FIELD_CENTER_INCHES` record that convention explicitly.
 
@@ -28,14 +40,14 @@ The [Pedro FTC conversion example](https://pedropathing.com/docs/pathing/referen
 uses a nominal 72-inch center offset, and the manual describes the field as approximately
 144 inches square (p. 62). For this project's BIOBUZZ diagram frame, convert centered FTC
 coordinates using `pedroX = ftcY + 70.75`, `pedroY = 70.75 - ftcX`, and
-`pedroHeading = ftcHeading - pi/2`. This is a translation choice; it does not rescale inches.
-Measure robot starts and autonomous shooting positions in this same frame. Coordinates
+`pedroHeading = ftcHeading - pi/2` in radians. The scale stays in inches.
+Measure robot starts and autonomous destinations in this same frame. Coordinates
 previously entered using a 72-inch center offset need 1.25 inches subtracted from both X
 and Y. No conversion is applied to starts already entered in Pedro coordinates.
 
 ## Dimension derivation
 
-Source: supplied BIOBUZZ TU07 manual, Figures 9-8 through 9-11, pp. 68-70.
+The project uses dimensions from the BIOBUZZ TU07 manual, Figures 9-8 through 9-11, pp. 68–70.
 
 | Dimension | Inches / degrees |
 | --- | ---: |
@@ -50,7 +62,7 @@ inches to either side of field center. The aim height is `(53.5 + 65.6) / 2 = 59
 
 To derive the horizontal distance `d` from the pivot to the raised opening center,
 use the outer opening plane at half the level hive span, `r = 42.91 / 2`. Inverting
-the 30-degree rotation gives:
+the 30-degree rotation gives the following offset.
 
 ```text
 heightAbovePivot = 59.55 - 43.95 = 15.60
@@ -62,12 +74,8 @@ red  = (70.75 - 12.75, 70.75 - d, 59.55)
 blue = (70.75 + 12.75, 70.75 + d, 59.55)
 ```
 
-This uses the outside opening plane as the nominal target plane. The 18.84-inch
-dimension is the gap between cells, not their opening-center separation. The code
-keeps the calculation rather than rounding the resulting Y coordinates.
-
-The manual's dimensions are nominal, generally with ±1-inch tolerances (Section 9.1,
-p. 61); they cannot establish an exact measured target on every assembled field.
-Verify the opening centers on your field and tune actual shots. Robot starting poses
-and autonomous shooting positions remain unset because they depend on robot placement
-and the team's chosen route.
+The 18.84-inch gap between cells does not measure the opening-center separation.
+`FieldConfig` calculates the offset at full precision. Verify the opening centers
+on the assembled field before calibrating the launcher. To override one target with
+measurements, edit that alliance's `new Target(xInches, yInches, heightInches)`
+in `FieldConfig.Alliance`. Measure height from the tiles.

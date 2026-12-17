@@ -2,12 +2,11 @@ package org.firstinspires.ftc.teamcode.subsystems;
 
 import com.qualcomm.robotcore.hardware.DcMotor;
 import com.qualcomm.robotcore.hardware.HardwareMap;
-import com.qualcomm.robotcore.util.Range;
 
 import org.firstinspires.ftc.teamcode.config.HardwareNames;
 import org.firstinspires.ftc.teamcode.config.RobotConstants;
 
-// One motor drives the intake and both pollen/nectar transfers together.
+/** One motor drives the intake and both transfer paths together. */
 public final class IntakeTransfer {
     private final DcMotor intake;
 
@@ -20,13 +19,15 @@ public final class IntakeTransfer {
         stop();
     }
 
-    // Positive runs intake/feed, negative reverses both, and zero stops everything.
-    public void setPower(double power) {
-        power = Range.clip(power, -1, 1);
-        intake.setPower(power * RobotConstants.INTAKE_POWER);
+    public void forward() {
+        intake.setPower(RobotConstants.INTAKE_POWER);
+    }
+
+    public void reverse() {
+        intake.setPower(-RobotConstants.INTAKE_POWER);
     }
 
     public void stop() {
-        setPower(0);
+        intake.setPower(0);
     }
 }
